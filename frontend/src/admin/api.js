@@ -21,12 +21,14 @@ export const setToken = (token) => {
 
 /** Greška s porukom iz ugovora (`error.message`), kodom i poljima. */
 export class ApiError extends Error {
-  constructor({ status, code, message, fields }) {
+  constructor({ status, code, message, fields, reason }) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.fields = fields || {};
+    // Strojno čitljiv razlog kod `conflict` (npr. check-in: `waitlist` | `cancelled`), inače null.
+    this.reason = reason || null;
   }
 }
 
@@ -109,6 +111,7 @@ async function toApiError(err) {
     code: e.code || (res.status === 401 ? 'unauthenticated' : 'unknown'),
     message,
     fields: e.fields,
+    reason: typeof e.reason === 'string' ? e.reason : null,
   });
 }
 

@@ -22,11 +22,10 @@ function toResult(res, err, knownStatus) {
   if (res) return { kind: res.alreadyCheckedIn ? 'already' : 'ok', team: res.team };
   if (err.status === 404) return { kind: 'notfound', message: err.message };
   if (err.status === 409) {
-    // Ugovor razlikuje listu čekanja i storno samo tekstom poruke.
-    const text = (err.message || '').toLowerCase();
+    // Server šalje `reason`: `waitlist` ili `cancelled`. Poznati status tima je rezervni izvor.
     let kind = 'refused';
-    if (knownStatus === 'waitlist' || /ček/.test(text)) kind = 'waitlist';
-    else if (knownStatus === 'cancelled' || /storn|otkaz/.test(text)) kind = 'cancelled';
+    if (err.reason === 'waitlist' || (!err.reason && knownStatus === 'waitlist')) kind = 'waitlist';
+    else if (err.reason === 'cancelled' || (!err.reason && knownStatus === 'cancelled')) kind = 'cancelled';
     return { kind, message: err.message };
   }
   return { kind: 'error', message: err.message };

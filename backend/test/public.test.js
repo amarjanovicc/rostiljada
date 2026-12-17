@@ -440,3 +440,134 @@ test('stari, nemigrirani timovi (bez polja event) se ne vraćaju preko tokena', 
   assert.equal((await h.api('GET', '/public/manage/stari-manage-token-1234567890')).status, 404);
   assert.equal((await h.api('POST', '/public/manage/stari-manage-token-1234567890/cancel')).status, 404);
 });
+
+// ---------- Idempotentna prijava (requestId) ----------
+
+const UUID = () => require('node:crypto').randomUUID();
+
+test('requestId: ponovljen zahtjev vraća isti tim (200) s manageToken, bez drugog mjesta, tima i email posla', async () => {
+  await Event.updateOne({ _id: w.event._id }, { 'features.email': true });
+  require('../lib/publicCache').invalidate();
+  const requestId = UUID();
+  const body = h.signupBody(w.kosarka, { email: 'tim@primjer.hr', requestId });
+  const first = await post(body);
+  assert.equal(first.status, 201);
+  for (let i = 0; i < 3; i += 1) {
+    const again = await post(body);
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body, first.body);
+    assert.equal(again.body.team.manageToken, first.body.team.manageToken);
+  }
+  // Veliko slovo u UUID-u je isti ključ.
+  assert.equal((await post({ ...body, requestId: requestId.toUpperCase() })).body.team.id, first.body.team.id);
+  assert.equal(await Team.countDocuments(), 1);
+  assert.equal(await count(w.kosarka), 1);
+  assert.equal(await EmailJob.countDocuments(), 1);
+  assert.equal('requestId' in first.body.team, false);
+  // Ključ se ne vidi ni kroz admin API.
+  const admin = await h.api('GET', `/admin/teams/${first.body.team.id}`, { token: w.orgadmin.token });
+  assert.equal(admin.text.includes(requestId), false);
+});
+
+test('requestId: odgovor se vraća i kad su prijave u međuvremenu zatvorene ili je sport popunjen', async () => {
+  const body = h.signupBody(w.kosarka, { requestId: UUID() });
+  const first = await post(body);
+  assert.equal(first.status, 201);
+  await Event.updateOne({ _id: w.event._id }, { closesAt: new Date(Date.now() - 1000) });
+  require('../lib/publicCache').invalidate();
+  const again = await post(body);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.team.manageToken, first.body.team.manageToken);
+  // Novi tim bez requestId-a je i dalje odbijen.
+  assert.equal((await post(h.signupBody(w.kosarka))).status, 403);
+});
+
+test('requestId: pogođen naziv tima bez requestId-a ne otkriva manageToken', async () => {
+  const first = await post(h.signupBody(w.kosarka, { requestId: UUID() }));
+  const body = h.signupBody(w.kosarka, { nazivTima: first.body.team.nazivTima, odgovornaOsoba: first.body.team.odgovornaOsoba });
+  const guess = await post(body);
+  assert.equal(guess.status, 409);
+  assert.equal(guess.text.includes(first.body.team.manageToken), false);
+  // Ni s drugim requestId-om se ne dobiva tuđi tim.
+  const other = await post({ ...body, requestId: UUID() });
+  assert.equal(other.status, 409);
+  assert.equal(other.text.includes(first.body.team.manageToken), false);
+  assert.equal(await Team.countDocuments(), 1);
+});
+
+test('requestId: 50 istovremenih identičnih zahtjeva stvara jedan tim, jedno mjesto i jedan email posao', async () => {
+  await Event.updateOne({ _id: w.event._id }, { 'features.email': true });
+  require('../lib/publicCache').invalidate();
+  const body = h.signupBody(w.kosarka, { email: 'tim@primjer.hr', requestId: UUID() });
+  const results = await Promise.all(Array.from({ length: 50 }, () => post(body)));
+  assert.deepEqual([...new Set(results.map((r) => r.status))].sort(), [200, 201]);
+  assert.equal(results.filter((r) => r.status === 201).length, 1);
+  assert.equal(new Set(results.map((r) => r.body.team.id)).size, 1);
+  assert.equal(new Set(results.map((r) => r.body.team.manageToken)).size, 1);
+  assert.equal(new Set(results.map((r) => r.body.team.qrToken)).size, 1);
+  assert.equal(await Team.countDocuments(), 1);
+  assert.equal(await count(w.kosarka), 1);
+  assert.equal(await EmailJob.countDocuments(), 1);
+});
+
+test('requestId: istovremeni identični zahtjevi na punom sportu (lista čekanja) ne troše brojač ni redni broj više puta', async () => {
+  await h.signup('org-a', w.kosarka);
+  await h.signup('org-a', w.kosarka);
+  const body = h.signupBody(w.kosarka, { requestId: UUID() });
+  const results = await Promise.all(Array.from({ length: 30 }, () => post(body)));
+  assert.equal(results.filter((r) => r.status === 201).length, 1);
+  assert.ok(results.every((r) => r.body.team.status === 'waitlist' && r.body.team.id === results[0].body.team.id));
+  assert.equal(await Team.countDocuments({ status: 'waitlist' }), 1);
+  assert.equal(await count(w.kosarka), 2);
+});
+
+test('requestId: isti ključ na drugom sportu ili u drugoj organizaciji je 400 validation', async () => {
+  const requestId = UUID();
+  assert.equal((await post(h.signupBody(w.kosarka, { requestId }))).status, 201);
+  const other = await post(h.signupBody(w.tenis, { requestId }));
+  assert.equal(other.status, 400);
+  assert.equal(other.body.error.code, 'validation');
+  assert.ok(other.body.error.fields.requestId);
+  const foreign = await post(h.signupBody(w.sportB, { requestId }), 'org-b');
+  assert.equal(foreign.status, 400);
+  assert.equal(await Team.countDocuments(), 1);
+  assert.equal(await count(w.tenis), 0);
+});
+
+test('requestId: neispravne vrijednosti se odbijaju', async () => {
+  const bad = ['', 'abc', '123', UUID() + 'x', ` ${UUID()}`, 'g'.repeat(8) + UUID().slice(8), 5, true, null, ['a'], { $ne: null }, UUID().replace(/-/g, '')];
+  for (const requestId of bad) {
+    const res = await post({ ...h.signupBody(w.kosarka), requestId });
+    assert.equal(res.status, 400, JSON.stringify(requestId));
+    assert.equal(res.body.error.code, 'validation');
+    assert.ok(res.body.error.fields.requestId, JSON.stringify(requestId));
+  }
+  assert.equal(await Team.countDocuments(), 0);
+  assert.equal(await count(w.kosarka), 0);
+  // Bez requestId-a prijava radi kao prije.
+  assert.equal((await post(h.signupBody(w.kosarka))).status, 201);
+});
+
+test('requestId: zahtjev koji padne na validaciji ili duplikatu ne zauzima ključ', async () => {
+  const requestId = UUID();
+  const first = h.signupBody(w.kosarka);
+  assert.equal((await post(first)).status, 201);
+  // Isti naziv (409), pa ista prijava ponovljena s istim ključem: i dalje 409, ključ nije potrošen.
+  const dup = { ...h.signupBody(w.kosarka), nazivTima: first.nazivTima, requestId };
+  assert.equal((await post(dup)).status, 409);
+  assert.equal((await post(dup)).status, 409);
+  assert.equal(await Team.countDocuments({ requestId }), 0);
+  const fixed = await post({ ...dup, nazivTima: 'Drugi naziv' });
+  assert.equal(fixed.status, 201);
+  assert.equal(await count(w.kosarka), 2);
+});
+
+test('dokaz prijave: event.features.checkIn prati postavku eventa', async () => {
+  const team = await h.signup('org-a', w.kosarka);
+  assert.equal((await h.api('GET', `/public/teams/${team.qrToken}`)).body.team.event.features.checkIn, true);
+  await Event.updateOne({ _id: w.event._id }, { 'features.checkIn': false });
+  const off = await h.api('GET', `/public/teams/${team.qrToken}`);
+  assert.deepEqual(off.body.team.event.features, { checkIn: false });
+  await Event.updateOne({ _id: w.event._id }, { $unset: { features: 1 } });
+  assert.equal((await h.api('GET', `/public/teams/${team.qrToken}`)).body.team.event.features.checkIn, false);
+});

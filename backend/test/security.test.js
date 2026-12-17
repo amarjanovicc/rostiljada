@@ -294,6 +294,25 @@ test('HTTP: sigurnosna zaglavlja, bez X-Powered-By, CORS samo za dozvoljene orig
 
 // ---------- 7. Ovlasti ----------
 
+test('CORS: Retry-After je izložen i na 429 odgovoru za dozvoljeni origin', async () => {
+  config.rateLimit.enabled = true;
+  const origin = 'http://localhost:5173';
+  let blocked;
+  for (let i = 0; i < 6; i += 1) {
+    blocked = await h.api('POST', '/auth/login', { headers: { origin }, body: { username: 'admin-a', password: 'kriva-lozinka' } });
+  }
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+  assert.equal(blocked.headers.get('access-control-allow-origin'), origin);
+  const exposed = blocked.headers.get('access-control-expose-headers').split(',').map((x) => x.trim().toLowerCase());
+  assert.ok(exposed.includes('retry-after'));
+  // Preflight za prijavu tima također ne smije otkriti ništa što nije dozvoljeno.
+  const preflight = await fetch(`${h.baseUrl()}/api/public/org-a/teams`, {
+    method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' },
+  });
+  assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+});
+
 test('orgadmin ne može do superadmina, tuđe organizacije ni tuđih sportova; role/organization/passwordHash se ne mogu podmetnuti', async () => {
   const O = w.orgadmin.token;
   const before = await User.findById(w.orgadmin.id).select('+passwordHash').lean();

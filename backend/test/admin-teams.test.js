@@ -334,12 +334,17 @@ test('check-in: tim na listi čekanja ili storniran daje 409 s jasnom porukom; i
   assert.equal(onList.status, 409);
   assert.equal(onList.body.error.code, 'conflict');
   assert.match(onList.body.error.message, /listi čekanja/);
+  assert.equal(onList.body.error.reason, 'waitlist');
 
   const gone = await h.signup('org-a', w.tenis);
   await h.api('POST', `/admin/teams/${gone.id}/cancel`, { token: O });
   const cancelled = await h.api('POST', `/admin/teams/${gone.id}/check-in`, { token: O });
   assert.equal(cancelled.status, 409);
   assert.match(cancelled.body.error.message, /stornirana/);
+  assert.equal(cancelled.body.error.reason, 'cancelled');
+  const scanned = await h.api('POST', '/admin/check-in', { token: O, body: { qrToken: gone.qrToken } });
+  assert.equal(scanned.status, 409);
+  assert.equal(scanned.body.error.reason, 'cancelled');
   assert.equal((await Team.findById(gone.id)).checkedInAt, null);
 
   await h.api('PATCH', `/admin/events/${w.event._id}`, { token: O, body: { features: { checkIn: false } } });

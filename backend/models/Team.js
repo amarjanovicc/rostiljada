@@ -32,6 +32,8 @@ const teamSchema = new mongoose.Schema(
     // Tajni link za odustajanje i javni token za QR kod.
     manageToken: { type: String, default: () => randomToken(24) },
     qrToken: { type: String, default: () => randomToken(16) },
+    // Klijentov ključ idempotentnosti prijave (UUID). Samo uz javnu prijavu; ponovljen zahtjev vraća isti tim.
+    requestId: { type: String },
     checkedInAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     // Normalizirani ključevi za zaštitu od duplih prijava. Postoje samo dok prijava nije stornirana.
@@ -50,6 +52,7 @@ teamSchema.index({ sport: 1, status: 1, waitlistSeq: 1 });
 teamSchema.index({ event: 1, status: 1, createdAt: 1 });
 teamSchema.index({ manageToken: 1 }, { unique: true, partialFilterExpression: onlyStrings('manageToken') });
 teamSchema.index({ qrToken: 1 }, { unique: true, partialFilterExpression: onlyStrings('qrToken') });
+teamSchema.index({ requestId: 1 }, { unique: true, partialFilterExpression: onlyStrings('requestId'), name: 'unique_request_id' });
 teamSchema.index(
   { sport: 1, nazivKey: 1 },
   { unique: true, partialFilterExpression: onlyStrings('nazivKey'), name: 'unique_team_name_per_sport' }
@@ -83,6 +86,12 @@ Team.duplicateField = (err) => {
   if (text.includes('nazivKey')) return 'nazivTima';
   if (text.includes('kontaktKey')) return 'odgovornaOsoba';
   return null;
+};
+
+/** Je li greška jedinstvenog indeksa na `requestId` (istovremeni ponovljeni zahtjev). */
+Team.isDuplicateRequest = (err) => {
+  if (!err || err.code !== 11000) return false;
+  return `${err.message} ${JSON.stringify(err.keyPattern || {})}`.includes('requestId');
 };
 
 module.exports = Team;

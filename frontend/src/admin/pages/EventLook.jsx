@@ -85,16 +85,16 @@ function ThemeEditor({ value, onChange, inherited, inheritLabel, errors = {} }) 
  * svaka se, tek nakon stroge provjere, postavlja kao CSS varijabla preko `style.setProperty`,
  * a klase ispod samo čitaju te varijable. Neispravna vrijednost pada na zadanu boju.
  */
-function Preview({ theme, texts, logoUrl, dayName, sportName }) {
+function Preview({ theme, fallback, texts, logoUrl, dayName, sportName }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     THEME_FIELDS.forEach(({ key }) => {
       const value = String(theme[key] || '').trim();
-      el.style.setProperty(`--p-${key}`, isStrictColor(value) ? value : DEFAULT_THEME[key]);
+      el.style.setProperty(`--p-${key}`, isStrictColor(value) ? value : fallback[key]);
     });
-  }, [theme]);
+  }, [theme, fallback]);
 
   const steps = [
     { n: 1, label: 'Dan', dot: 'bg-[var(--p-stepCompleted)]', done: true },
@@ -231,7 +231,9 @@ export default function EventLook() {
   const setSponsor = (index, key, value) => setForm((f) => ({ ...f, sponsorLogos: f.sponsorLogos.map((s, i) => (i === index ? { ...s, [key]: value } : s)) }));
   const dirty = JSON.stringify(form) !== JSON.stringify(fromEvent(event));
 
-  const eventTheme = { ...DEFAULT_THEME, ...compactTheme(form.theme) };
+  // Zadana tema dolazi s API-ja (`defaultTheme`); lokalna kopija vrijedi samo ako polja nema.
+  const defaultTheme = event.defaultTheme || DEFAULT_THEME;
+  const eventTheme = { ...defaultTheme, ...compactTheme(form.theme) };
   const previewDay = days.find((d) => d.id === previewOf) || null;
   const previewTheme = previewDay ? { ...eventTheme, ...(dayDrafts[previewDay.id] || compactTheme(previewDay.theme)) } : eventTheme;
   const themeErrors = fields.theme && typeof fields.theme === 'object' ? fields.theme : {};
@@ -343,7 +345,7 @@ export default function EventLook() {
               <h2 className="text-base font-semibold text-slate-900">Boje eventa</h2>
               <p className="mt-1 text-sm text-slate-500">Prazno polje koristi zadanu boju. Osim birača možete upisati hex, rgb()/rgba() ili hsl()/hsla() vrijednost.</p>
             </div>
-            <ThemeEditor value={form.theme} onChange={(theme) => setForm((f) => ({ ...f, theme }))} inherited={DEFAULT_THEME} inheritLabel="zadano" errors={themeErrors} />
+            <ThemeEditor value={form.theme} onChange={(theme) => setForm((f) => ({ ...f, theme }))} inherited={defaultTheme} inheritLabel="zadano" errors={themeErrors} />
             {typeof fields.theme === 'string' ? <ErrorBox error={fields.theme} /> : null}
           </Card>
 
@@ -391,6 +393,7 @@ export default function EventLook() {
             </SelectField>
             <Preview
               theme={previewTheme}
+              fallback={defaultTheme}
               texts={{ naslov: form.naslov || event.naziv, podnaslov: form.podnaslov, footer: form.footer }}
               logoUrl={httpsUrl(form.logoUrl) || ''}
               dayName={previewDay?.naziv}

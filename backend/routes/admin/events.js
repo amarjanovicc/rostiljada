@@ -166,6 +166,8 @@ router.get('/events/:id', async (req, res) => {
     Sport.find({ event: event._id }).sort({ redoslijed: 1, _id: 1 }).lean(),
     waitlistCounts({ event: event._id }),
   ]);
+  // Zadana tema (za uređivač izgleda: boje koje event nije postavio).
+  resource.defaultTheme = { ...DEFAULT_THEME };
   resource.days = days.map((day) => ({
     ...dayResource(day),
     sports: sports
@@ -369,10 +371,32 @@ router.patch('/sports/:id', admins, async (req, res) => {
 
 router.delete('/sports/:id', admins, async (req, res) => {
   const { sport } = await getSport(req.user, req.params.id);
-  if (await Team.exists({ sport: sport._id })) {
-    throw E.conflict('Sport ima prijave i ne može se obrisati. Umjesto toga ga deaktivirajte.');
+  const refuse = () => E.conflict('Sport ima prijave i ne može se obrisati. Umjesto toga ga deaktivirajte.');
+
+  // Prijava koja bi se upisala između provjere i brisanja: sport se prvo atomski deaktivira
+  // (claimSlot i nextWaitlistSeq tada ne prolaze), keš se poništava, pa tek onda slijede provjera i brisanje.
+  const before = await Sport.findOneAndUpdate({ _id: sport._id }, { $set: { aktivan: false } });
+  if (!before) throw E.notFound();
+  publicCache.invalidate();
+  const restore = async () => {
+    if (before.aktivan !== false) {
+      await Sport.updateOne({ _id: sport._id }, { $set: { aktivan: true } });
+      publicCache.invalidate();
+      await slots.fillFromWaitlist(sport._id);
+    }
+  };
+  try {
+    if (await Team.exists({ sport: sport._id })) throw refuse();
+    // Brojači se nisu smjeli promijeniti od deaktivacije: inače je neka prijava bila usred upisa
+    // (mjesto zauzeto, tim još nije spremljen) i sport se ne briše.
+    const deleted = await Sport.findOneAndDelete({
+      _id: sport._id, aktivan: false, confirmedCount: 0, waitlistSeq: before.waitlistSeq || 0,
+    });
+    if (!deleted) throw refuse();
+  } catch (err) {
+    await restore();
+    throw err;
   }
-  await sport.deleteOne();
   await User.updateMany({ sports: sport._id }, { $pull: { sports: sport._id } });
   publicCache.invalidate();
   res.status(204).end();

@@ -56,9 +56,12 @@ sportSchema.statics.releaseSlot = function (sportId) {
   );
 };
 
-/** Sljedeći redni broj za listu čekanja (manji broj = ranije na redu). */
+/**
+ * Sljedeći redni broj za listu čekanja (manji broj = ranije na redu). Vraća null ako sport ne
+ * postoji ili je neaktivan (neaktivan sport ne prima nove prijave, ni na listu čekanja).
+ */
 sportSchema.statics.nextWaitlistSeq = async function (sportId) {
-  const sport = await this.findOneAndUpdate({ _id: sportId }, { $inc: { waitlistSeq: 1 } }, { new: true });
+  const sport = await this.findOneAndUpdate({ _id: sportId, aktivan: true }, { $inc: { waitlistSeq: 1 } }, { new: true });
   return sport ? sport.waitlistSeq : null;
 };
 

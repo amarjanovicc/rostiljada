@@ -5,6 +5,7 @@ import { CalendarClock, CalendarX2, Lock, SearchX, WifiOff } from 'lucide-react'
 import { publicApi } from '../lib/api';
 import { errorMessage, retryHint } from '../lib/errors';
 import { dayLabel, formatDateTime } from '../lib/format';
+import { newRequestId } from '../lib/requestId';
 import { sportAvailability } from '../lib/sport';
 import { validateTeam } from '../lib/validation';
 import { MessageScreen, Notice, Spinner, ThemedPage } from '../components/ui';
@@ -84,6 +85,8 @@ export default function SignupPage() {
   const [now, setNow] = useState(() => Date.now());
 
   const submittingRef = useRef(false);
+  // Ključ idempotentnosti: isti za sve pokušaje slanja istog popunjenog obrasca.
+  const requestIdRef = useRef(null);
   const requestSeq = useRef(0);
   const openTimer = useRef(null);
   const stepHeading = useRef(null);
@@ -201,11 +204,13 @@ export default function SignupPage() {
     if (id === dayId) return;
     setPickedDayId(id);
     setSportId('');
+    requestIdRef.current = null;
     setFormError(null);
   };
 
   const handleSportChange = (id) => {
     const nextSport = day?.sports?.find((s) => s.id === id);
+    if (id !== sportId) requestIdRef.current = null;
     setSportId(id);
     setFieldErrors({});
     setFormError(null);
@@ -250,7 +255,9 @@ export default function SignupPage() {
     setFormError(null);
 
     const email = form.email.trim();
+    if (!requestIdRef.current) requestIdRef.current = newRequestId();
     const payload = {
+      requestId: requestIdRef.current,
       sportId: sport.id,
       nazivTima: form.nazivTima.trim(),
       odgovornaOsoba: form.odgovornaOsoba.trim(),
@@ -261,6 +268,7 @@ export default function SignupPage() {
     try {
       const res = await publicApi.createTeam(orgSlug, payload);
       const team = res.team;
+      requestIdRef.current = null;
       navigate(`/${orgSlug}/prijava/${team.manageToken}`, {
         state: {
           fresh: true,

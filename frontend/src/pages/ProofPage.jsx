@@ -77,7 +77,7 @@ export default function ProofPage() {
           <p className="mt-3">{TEXTS[team.status]}</p>
         </div>
 
-        {team.status === 'confirmed' && (
+        {team.status === 'confirmed' && team.event?.features?.checkIn === true && (
           <div
             className={`mt-6 flex items-center justify-center gap-3 rounded-xl border-2 p-4 text-center font-semibold ${
               team.checkedInAt ? 'border-green-300 bg-green-50 text-green-900' : 'border-t-btn-border'

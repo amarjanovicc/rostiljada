@@ -228,7 +228,9 @@ router.delete('/teams/:id', allow('superadmin', 'orgadmin'), async (req, res) =>
 async function checkIn(res, team, event) {
   if (!event.features || event.features.checkIn !== true) throw E.featureDisabled('Check-in nije uključen za ovaj event');
   const notConfirmed = (status) =>
-    E.conflict(status === 'waitlist' ? 'Tim je na listi čekanja i ne može se označiti kao pristigao' : 'Prijava tima je stornirana');
+    status === 'waitlist'
+      ? E.conflict('Tim je na listi čekanja i ne može se označiti kao pristigao', { reason: 'waitlist' })
+      : E.conflict('Prijava tima je stornirana', { reason: 'cancelled' });
   if (team.status !== 'confirmed') throw notConfirmed(team.status);
 
   const updated = await Team.findOneAndUpdate(

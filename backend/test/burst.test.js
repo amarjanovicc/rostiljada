@@ -1,6 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
 const h = require('./helpers');
 const config = require('../config');
@@ -11,6 +12,8 @@ const { Organization, Event, Day, Sport, Team, EmailJob } = require('../models')
 const CAPACITIES = [5, 8, 12, 16, 20, 24, 32, 40];
 const UNIQUE = 2400;
 const DUPLICATES = 160;
+// Dio prijava se šalje dvaput s istim requestId (izgubljen odgovor + ponovni pokušaj).
+const isReplayed = (i) => i % 7 !== 0 && i % 10 === 3;
 
 let base;
 let agent;
@@ -77,7 +80,16 @@ async function checkInvariants() {
 
 test(`val: ${UNIQUE + DUPLICATES} paralelnih prijava na ${CAPACITIES.length} sportova malog kapaciteta`, async () => {
   const jobs = [];
-  for (let i = 0; i < UNIQUE; i += 1) jobs.push(teamBody(i, sports[i % sports.length]));
+  let replays = 0;
+  for (let i = 0; i < UNIQUE; i += 1) {
+    const body = teamBody(i, sports[i % sports.length]);
+    if (isReplayed(i)) {
+      body.requestId = randomUUID();
+      jobs.push({ ...body }); // druga kopija istog zahtjeva
+      replays += 1;
+    }
+    jobs.push(body);
+  }
   // Namjerni duplikati (isti naziv i kontakt na istom sportu) pomiješani u val.
   for (let i = 0; i < DUPLICATES; i += 1) jobs.push(teamBody(i * 7, sports[(i * 7) % sports.length]));
   for (let i = jobs.length - 1; i > 0; i -= 1) {
@@ -92,13 +104,28 @@ test(`val: ${UNIQUE + DUPLICATES} paralelnih prijava na ${CAPACITIES.length} spo
   const byStatus = {};
   for (const r of results) byStatus[r.status] = (byStatus[r.status] || 0) + 1;
   assert.equal(results.filter((r) => r.status >= 500).length, 0, `nema 5xx: ${JSON.stringify(byStatus)}`);
-  assert.deepEqual(Object.keys(byStatus).sort(), ['201', '409']);
+  assert.deepEqual(Object.keys(byStatus).sort(), ['200', '201', '409']);
   assert.equal(byStatus[201], UNIQUE);
+  assert.equal(byStatus[200], replays);
   assert.equal(byStatus[409], DUPLICATES);
   assert.ok(results.filter((r) => r.status === 409).every((r) => ['duplicate_team', 'duplicate_contact'].includes(r.body.error.code)));
 
   // Kapacitet: potvrđenih je po sportu točno maxTimovi, svi ostali su na listi čekanja.
   const created = results.filter((r) => r.status === 201).map((r) => r.body.team);
+  // Ponovljeni zahtjevi: svi odgovori za isti requestId nose isti tim i isti manageToken.
+  const byRequest = new Map();
+  jobs.forEach((body, k) => {
+    if (!body.requestId) return;
+    if (!byRequest.has(body.requestId)) byRequest.set(body.requestId, []);
+    byRequest.get(body.requestId).push(results[k]);
+  });
+  assert.equal(byRequest.size, replays);
+  for (const group of byRequest.values()) {
+    assert.equal(group.length, 2);
+    assert.deepEqual(group.map((r) => r.status).sort(), [200, 201]);
+    assert.equal(group[0].body.team.id, group[1].body.team.id);
+    assert.equal(group[0].body.team.manageToken, group[1].body.team.manageToken);
+  }
   let duplicatePositions = 0;
   for (const [i, sport] of sports.entries()) {
     const max = CAPACITIES[i];
@@ -134,7 +161,7 @@ test(`val: ${UNIQUE + DUPLICATES} paralelnih prijava na ${CAPACITIES.length} spo
 
   console.log(
     `[val] ${jobs.length} zahtjeva u ${seconds.toFixed(2)} s = ${Math.round(jobs.length / seconds)} zahtjeva/s ` +
-      `(${Math.round((jobs.length / seconds) * 60)} u minuti), 201: ${byStatus[201]}, 409: ${byStatus[409]}, 5xx: 0; ` +
+      `(${Math.round((jobs.length / seconds) * 60)} u minuti), 201: ${byStatus[201]}, 200 (ponovljeni): ${byStatus[200]}, 409: ${byStatus[409]}, 5xx: 0; ` +
       `pozicije u odgovorima koje su se poklopile pod paralelnim upisom: ${duplicatePositions}. ` +
       'Mjereno na bazi u memoriji (mongodb-memory-server) na ovom računalu.'
   );

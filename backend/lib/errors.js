@@ -24,7 +24,8 @@ const E = {
   sportFull: () => new ApiError(409, 'sport_full', 'Sport je popunjen'),
   duplicateTeam: () => new ApiError(409, 'duplicate_team', 'Tim s tim nazivom već je prijavljen na ovaj sport'),
   duplicateContact: () => new ApiError(409, 'duplicate_contact', 'Ovaj kontakt već ima prijavu na ovaj sport'),
-  conflict: (message) => new ApiError(409, 'conflict', message),
+  // `extra` (npr. { reason: 'waitlist' }) ulazi u objekt greške uz code i message.
+  conflict: (message, extra) => new ApiError(409, 'conflict', message, extra),
   rateLimited: () => new ApiError(429, 'rate_limited', 'Previše zahtjeva, pokušajte ponovno malo kasnije'),
 };
 

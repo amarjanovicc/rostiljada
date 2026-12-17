@@ -391,3 +391,60 @@ test('sport: smanjenje maxTimovi ne izbacuje nikoga; ponovna aktivacija puni mje
   assert.equal(on.body.confirmedCount, 5);
   assert.equal((await Team.findOne({ nazivTima: 'Čeka' })).status, 'confirmed');
 });
+
+test('detalj eventa sadrži defaultTheme iz backend/models/theme.js', async () => {
+  const res = await h.api('GET', `/admin/events/${w.event._id}`, { token: w.orgadmin.token });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.defaultTheme, { ...require('../models/theme').DEFAULT_THEME });
+  // Samo detalj ga ima: popis eventa ne.
+  const list = await h.api('GET', '/admin/events', { token: w.orgadmin.token });
+  assert.equal('defaultTheme' in list.body.items[0], false);
+});
+
+test('brisanje sporta: 409 vraća prethodni aktivan, a sport s prijavama ostaje nedirnut', async () => {
+  const O = w.orgadmin.token;
+  await h.signup('org-a', w.tenis);
+  for (const aktivan of [true, false]) {
+    await Sport.updateOne({ _id: w.tenis._id }, { aktivan });
+    const res = await h.api('DELETE', `/admin/sports/${w.tenis._id}`, { token: O });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, 'conflict');
+    const sport = await Sport.findById(w.tenis._id);
+    assert.equal(sport.aktivan, aktivan);
+    assert.equal(sport.confirmedCount, 1);
+  }
+  // Sport bez prijava se briše, a javni keš odmah ne prikazuje ni neaktivan ni obrisan sport.
+  await h.api('GET', '/public/org-a');
+  assert.equal((await h.api('DELETE', `/admin/sports/${w.odbojka._id}`, { token: O })).status, 204);
+  assert.equal(await Sport.exists({ _id: w.odbojka._id }), null);
+  const names = (await h.api('GET', '/public/org-a')).body.days.flatMap((d) => d.sports.map((s) => s.naziv));
+  assert.equal(names.includes('Odbojka'), false);
+});
+
+test('brisanje sporta pod valom prijava: nijedna prijava ne ostaje na obrisanom sportu', async () => {
+  const O = w.orgadmin.token;
+  await Sport.updateOne({ _id: w.tenis._id }, { maxTimovi: 1000 });
+  for (let round = 0; round < 8; round += 1) {
+    const sport = await Sport.create({ event: w.event._id, day: w.dan1._id, naziv: `Utrka ${round}`, maxClanovi: 1, maxTimovi: 1000, redoslijed: 10 + round });
+    require('../lib/publicCache').invalidate();
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // Prijave su raspoređene kroz ~60 ms, a brisanje stiže u različitom trenutku svake runde.
+    const signups = Array.from({ length: 30 }, (_, k) => wait(k * 2).then(() => h.api('POST', '/public/org-a/teams', { body: h.signupBody(sport) })));
+    const deletion = wait(round * 8).then(() => h.api('DELETE', `/admin/sports/${sport._id}`, { token: O }));
+    const [del, ...results] = await Promise.all([deletion, ...signups]);
+    assert.ok([204, 409].includes(del.status), `runda ${round}: ${del.status}`);
+    assert.ok(results.every((r) => [201, 404].includes(r.status)), `runda ${round}: ${results.map((r) => r.status)}`);
+    const teams = await Team.countDocuments({ sport: sport._id });
+    const created = results.filter((r) => r.status === 201).length;
+    assert.equal(teams, created, `runda ${round}: svaka uspješna prijava postoji u bazi`);
+    const stored = await Sport.findById(sport._id);
+    if (del.status === 204) {
+      assert.equal(stored, null);
+      assert.equal(teams, 0, `runda ${round}: obrisan sport nema prijava`);
+    } else {
+      assert.equal(stored.aktivan, true);
+      assert.equal(stored.confirmedCount, await Team.countDocuments({ sport: sport._id, status: 'confirmed' }));
+      assert.ok(teams > 0);
+    }
+  }
+});

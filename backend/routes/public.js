@@ -9,6 +9,7 @@ const slots = require('../services/slots');
 
 const router = express.Router();
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isToken = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(value);
 
 /** Polja tima iz tijela zahtjeva (docs/API.md, 3.4). Kod izmjene (`partial`) provjeravaju se samo poslana polja. */
@@ -52,7 +53,11 @@ router.get('/teams/:qrToken', async (req, res) => {
       checkedInAt: iso(team.checkedInAt),
       sport: { naziv: ctx.sport.naziv, vrijeme: ctx.sport.vrijeme || '', lokacija: ctx.sport.lokacija || '' },
       day: { naziv: ctx.day.naziv, datum: iso(ctx.day.datum) },
-      event: { naziv: ctx.event.naziv, theme: eventTheme(ctx.event) },
+      event: {
+        naziv: ctx.event.naziv,
+        theme: eventTheme(ctx.event),
+        features: { checkIn: Boolean(ctx.event.features && ctx.event.features.checkIn === true) },
+      },
       organization: { naziv: ctx.org.naziv, slug: ctx.org.slug },
     },
   });
@@ -102,6 +107,29 @@ router.post('/manage/:manageToken/cancel', limitByIp('cancel'), async (req, res)
   res.json(await manageResponse(team));
 });
 
+/** `requestId` iz tijela: samo string u obliku UUID-a (malim slovima) ili `undefined` ako nije poslan. */
+function readRequestId(check) {
+  if (!check.has('requestId')) return undefined;
+  const raw = check.body.requestId;
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) return check.fail('requestId', 'Neispravan identifikator zahtjeva');
+  return raw.toLowerCase();
+}
+
+/**
+ * Odgovor na ponovljenu prijavu: tim s tim `requestId` ili null ako ga nema. Jedini ključ je
+ * nepogodiv `requestId`, pa se `manageToken` ne otkriva nikome tko samo pogodi naziv tima.
+ * Tim mora pripadati istoj organizaciji i istom sportu, inače 400 validation.
+ */
+async function replayResponse(orgSlug, requestId, sportId) {
+  const team = await Team.findOne({ requestId, event: { $ne: null } }).lean();
+  if (!team) return null;
+  const mismatch = () => E.validation({ requestId: 'Identifikator zahtjeva je već iskorišten za drugu prijavu' });
+  if (String(team.sport) !== String(sportId).toLowerCase()) throw mismatch();
+  const ctx = await teamContext(team);
+  if (ctx.org.slug !== String(orgSlug).toLowerCase()) throw mismatch();
+  return { team: ownTeam(team, ctx.sport, ctx.day, await slots.waitlistPosition(team)) };
+}
+
 router.get('/:orgSlug', async (req, res) => {
   const cfg = await publicCache.get(req.params.orgSlug);
   if (!cfg) throw E.notFound('Organizacija ne postoji');
@@ -115,6 +143,17 @@ router.get('/:orgSlug', async (req, res) => {
 });
 
 router.post('/:orgSlug/teams', limitByIp('signup'), async (req, res) => {
+  // 0. Ponovljen zahtjev (isti `requestId`): vraća se već upisani tim, i kad su prijave u međuvremenu
+  // zatvorene, da korisnik ne ostane bez svog `manageToken`-a. Ne zauzima mjesto ni stvara email posao.
+  if (req.body && typeof req.body === 'object' && req.body.requestId !== undefined) {
+    const pre = new Check(req.body);
+    const id = readRequestId(pre);
+    const sid = pre.id('sportId', { required: true });
+    pre.done();
+    const replay = await replayResponse(req.params.orgSlug, id, sid);
+    if (replay) return res.status(200).json(replay);
+  }
+
   // 1. Konfiguracija iz keša, prozor prijava i validacija tijela.
   const cfg = await publicCache.get(req.params.orgSlug);
   if (!cfg) throw E.notFound('Organizacija ne postoji');
@@ -126,6 +165,7 @@ router.post('/:orgSlug/teams', limitByIp('signup'), async (req, res) => {
 
   const check = new Check(req.body);
   const sportId = check.id('sportId', { required: true });
+  const requestId = readRequestId(check);
   check.done();
   const entry = cfg.sports.get(sportId.toLowerCase());
   if (!entry || entry.sport.aktivan === false) throw E.notFound('Sport ne postoji ili nije dostupan za prijavu');
@@ -158,9 +198,17 @@ router.post('/:orgSlug/teams', limitByIp('signup'), async (req, res) => {
       clanovi: fields.clanovi,
       status,
       waitlistSeq,
+      requestId,
     });
   } catch (err) {
     if (claimed) await slots.releaseAndSettle(sport._id);
+    // Dva istovremena zahtjeva s istim `requestId`: jedan je upisao tim, drugi je upravo oslobodio
+    // svoje mjesto i vraća postojeći tim. Greška može stići i kao dupli naziv ili kontakt, pa se
+    // tim traži po `requestId` kad god je on poslan.
+    if (requestId && err && err.code === 11000) {
+      const replay = await replayResponse(req.params.orgSlug, requestId, sportId);
+      if (replay) return res.status(200).json(replay);
+    }
     const field = Team.duplicateField(err);
     if (field === 'nazivTima') throw E.duplicateTeam();
     if (field === 'odgovornaOsoba') throw E.duplicateContact();

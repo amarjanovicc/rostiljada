@@ -21,7 +21,8 @@ export const TEAM_STATUS = {
   cancelled: { label: 'Storniran', tone: 'red' },
 };
 
-// Kopija `DEFAULT_THEME` iz backend/models/theme.js (za pregled boja koje event nije postavio).
+// Rezervna kopija `DEFAULT_THEME` iz backend/models/theme.js. Mjerodavna je `defaultTheme` iz
+// GET /api/admin/events/:id; ovo se koristi samo ako to polje nedostaje.
 export const DEFAULT_THEME = {
   bg: '#ffffff',
   bgOverlay: '#ffffff',
