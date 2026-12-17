@@ -317,7 +317,26 @@ export default function SignupPage() {
       }
       case 'sport_full':
         setFormError({ kind: 'error', title: 'Sport je popunjen', text: 'Netko je bio brži: zadnje mjesto je upravo zauzeto. Tvoji podaci su sačuvani, možeš odabrati drugi sport.', action: pickOther });
-        load({ silent: true });
+        // Server je mjerodavan, a javni keš može kasniti do 2 s: sport se lokalno označi popunjenim
+        // da ga popis sportova ne nudi ponovno kao slobodan.
+        load({ silent: true }).then(() => {
+          const fullId = sport?.id;
+          if (!mounted.current || !fullId) return;
+          setConfig((prev) =>
+            prev.data
+              ? {
+                  ...prev,
+                  data: {
+                    ...prev.data,
+                    days: prev.data.days.map((d) => ({
+                      ...d,
+                      sports: d.sports.map((s) => (s.id === fullId ? { ...s, confirmedCount: s.maxTimovi, full: true } : s)),
+                    })),
+                  },
+                }
+              : prev,
+          );
+        });
         break;
       case 'not_open': {
         const opensAt = err.opensAt || event?.opensAt;

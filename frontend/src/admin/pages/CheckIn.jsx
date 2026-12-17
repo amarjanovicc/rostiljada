@@ -156,7 +156,7 @@ function Scanner({ paused, onCode, onProblem }) {
           (res) => {
             if (!pausedRef.current) onCodeRef.current(res.data);
           },
-          { returnDetailedScanResult: true, highlightScanRegion: true, highlightCodeOutline: true, preferredCamera: 'environment', maxScansPerSecond: 8 }
+          { returnDetailedScanResult: true, highlightScanRegion: false, highlightCodeOutline: false, preferredCamera: 'environment', maxScansPerSecond: 8 }
         );
       } catch (err) {
         fail(err);
@@ -182,6 +182,8 @@ function Scanner({ paused, onCode, onProblem }) {
   return (
     <div className="relative mx-auto aspect-square w-full max-w-md overflow-hidden rounded-2xl bg-slate-900">
       <video ref={videoRef} className="size-full object-cover" muted playsInline aria-label="Slika kamere za skeniranje QR koda" />
+      {/* Okvir ciljanja: vlastiti element s klasama. Ugrađeno isticanje biblioteke postavlja inline stilove, koje CSP (style-src 'self') zabranjuje. */}
+      <div className="pointer-events-none absolute inset-[12%] rounded-2xl border-4 border-white/70" aria-hidden="true" />
       {starting ? (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-200" role="status">
           Pokretanje kamere…
