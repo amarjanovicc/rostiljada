@@ -23,6 +23,8 @@ const userSchema = new mongoose.Schema(
     // Sportovi koje voditelj smije vidjeti i uređivati.
     sports: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Sport' }],
     aktivan: { type: Boolean, default: true },
+    // Povećava se kod promjene lozinke: tokeni izdani prije toga prestaju vrijediti.
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
