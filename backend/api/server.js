@@ -2,73 +2,44 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const jwt = require('jsonwebtoken');
-const teamRoutes = require('../routes/teamRoutes'); // prilagodi putanju ako treba
 
 const app = express();
-const SECRET_KEY = process.env.JWT_SECRET;
 
-// Middleware
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(express.json({ limit: '50kb' }));
 
-// CORS konfiguracija
-const allowedOrigins = [
-  'https://rostiljada.vercel.app',
-  'http://localhost:5173',
-  'https://www.rostiljada-szv.online'
-];
-app.use(cors({
-  origin: function(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true
-}));
+const DEFAULT_ORIGINS = ['http://localhost:5173'];
+const allowedOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+const origins = allowedOrigins.length ? allowedOrigins : DEFAULT_ORIGINS;
 
-// Middleware za provjeru JWT tokena
-function authenticateToken(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+app.use(
+  cors({
+    // Nedozvoljeni origin ne dobiva CORS zaglavlja (preglednik blokira), bez bacanja greške.
+    origin: (origin, callback) => callback(null, !origin || origins.includes(origin)),
+  })
+);
 
-  if (!token) return res.status(401).json({ message: 'Token nije pronađen' });
-
-  jwt.verify(token, SECRET_KEY, (err, user) => {
-    if (err) return res.status(403).json({ message: 'Neispravan token' });
-    req.user = user;
-    next();
-  });
-}
-
-// Login ruta za dobivanje JWT tokena
-app.post('/api/login', (req, res) => {
-  const { username, password } = req.body;
-  if (username === process.env.ADMIN_USERNAME && password === process.env.ADMIN_PASSWORD) {
-    const user = { name: username };
-    const token = jwt.sign(user, SECRET_KEY, { expiresIn: '1h' });
-    return res.json({ token });
-  }
-  res.status(401).json({ message: 'Neispravan username ili lozinka' });
+app.get('/api/health', (req, res) => {
+  const db = mongoose.connection.readyState === 1 ? 'up' : 'down';
+  res.status(db === 'up' ? 200 : 503).json({ status: db === 'up' ? 'ok' : 'degraded', db, time: new Date().toISOString() });
 });
 
-// Rute za timove
-// Ovdje možeš zaštititi rutu ako želiš (authenticateToken middleware), npr:
-// app.use('/api/teams', authenticateToken, teamRoutes);
-// ili ostaviti javno dostupno za prijavu i brojanje
-app.use('/api/teams', teamRoutes);
+// Rute faze 2 (vidi docs/API.md) montiraju se ovdje, prije 404 handlera.
 
-// Pokretanje servera i povezivanje na MongoDB
-const PORT = process.env.PORT || 5001;
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: { code: 'not_found', message: 'Nepostojeća ruta' } });
+});
 
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log('✅ Povezano na MongoDB');
-    app.listen(PORT, () => {
-      console.log(`Server radi na portu ${PORT}`);
-    });
-  })
-  .catch(err => {
-    console.error('❌ Greška prilikom povezivanja na MongoDB:', err);
-  });
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') {
+    return res.status(400).json({ error: { code: 'bad_request', message: 'Neispravno tijelo zahtjeva' } });
+  }
+  console.error(err);
+  res.status(500).json({ error: { code: 'internal', message: 'Greška na serveru' } });
+});
+
+module.exports = app;
