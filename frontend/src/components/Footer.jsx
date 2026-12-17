@@ -1,75 +1,62 @@
-import React from 'react';
-import logo1 from '../assets/logo1.png';
-import logo2 from '../assets/logo2.avif';
-import logo3 from '../assets/logo3.jpg';
-import logo4 from '../assets/logo4.png';
-import logo5 from '../assets/logo5.jpg';
-import logo6 from '../assets/logo6.jpeg';
-import logo7 from '../assets/logo7.png';
-import { Instagram, Facebook, Youtube } from 'lucide-react';
+import { Facebook, Globe, Instagram, Youtube } from 'lucide-react';
+import { safeEmail, safeUrl } from '../lib/format';
 
-const Footer = ({ theme }) => {
+const SOCIAL = [
+  { key: 'instagram', label: 'Instagram', Icon: Instagram },
+  { key: 'facebook', label: 'Facebook', Icon: Facebook },
+  { key: 'youtube', label: 'YouTube', Icon: Youtube },
+  { key: 'web', label: 'Web stranica', Icon: Globe },
+];
+
+/** Podnožje iz konfiguracije eventa: tekst, društvene mreže, sponzori, kontakt. */
+export default function Footer({ event, organization }) {
+  const social = SOCIAL.map((s) => ({ ...s, url: safeUrl(event?.social?.[s.key]) })).filter((s) => s.url);
+  const sponsors = (event?.sponsorLogos || []).filter((s) => safeUrl(s?.url));
+  const text = event?.texts?.footer || (organization?.naziv ? `© ${new Date().getFullYear()} ${organization.naziv}` : '');
+  const email = safeEmail(event?.contactEmail);
+
+  if (!text && social.length === 0 && sponsors.length === 0 && !email) return null;
+
   return (
-    <footer className={`w-full ${theme.bg} ${theme.text} border-t ${theme.border} mt-10`}>
-      <div className="max-w-5xl mx-auto px-6 py-8 flex flex-col items-center gap-6">
-        
-        {/* Tekst + Mreže */}
-        <div className="flex flex-col md:flex-row justify-between items-center w-full gap-4">
-          <p className="text-sm text-center md:text-left">
-            &copy; {new Date().getFullYear()} Studentski zbor · FOI · Sva prava pridržana
-          </p>
+    <footer className="mt-10 flex flex-col items-center gap-5 border-t-2 border-t-btn-border pt-6">
+      <div className="flex w-full flex-col items-center justify-between gap-3 md:flex-row">
+        {text && <p className="text-center text-sm whitespace-pre-line break-words md:text-left">{text}</p>}
 
-          <div className="flex gap-5 items-center">
-            <a
-              href="https://www.instagram.com/sz_foi/?hl=en"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-pink-500 hover:text-pink-600"
-            >
-              <Instagram size={20} />
-            </a>
-            <a
-              href="https://www.facebook.com/SZborFOI/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-600 hover:text-blue-700"
-            >
-              <Facebook size={20} />
-            </a>
-            <a
-              href="https://www.youtube.com/@szfoi"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-red-600 hover:text-red-700"
-            >
-              <Youtube size={20} />
-            </a>
-          </div>
-        </div>
-
-        {/* Logotipi */}
-        <div className="flex flex-wrap justify-center items-center gap-4 pt-4 border-t border-gray-300 w-full">
-          {[logo1, logo2, logo3, logo4, logo5, logo6, logo7].map((img, index) => (
-            <img
-              key={index}
-              src={img}
-              alt={`Logo ${index + 1}`}
-              className="h-12 md:h-16 object-contain"
-            />
-          ))}
-        </div>
-        <div className="flex flex-wrap justify-center items-center gap-4 pt-4 border-t border-gray-300 w-full">
-  <a
-    href="mailto:adam.marjanovic2@gmail.com"
-    className="text-sm text-center md:text-left text-blue-600 hover:underline"
-  >
-    Korisnička podrška: adam.marjanovic2@gmail.com
-  </a>
-</div>
-
+        {social.length > 0 && (
+          <ul className="m-0 flex list-none items-center gap-1 p-0">
+            {social.map((item) => (
+              <li key={item.key}>
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerPolicy="no-referrer"
+                  aria-label={`${item.label} (otvara se u novoj kartici)`}
+                  className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-t-step-next"
+                >
+                  <item.Icon size={22} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
+
+      {sponsors.length > 0 && (
+        <ul className="m-0 flex w-full list-none flex-wrap items-center justify-center gap-4 rounded-xl bg-white p-3">
+          {sponsors.map((s, i) => (
+            <li key={i}>
+              <img src={safeUrl(s.url)} alt={s.alt || ''} referrerPolicy="no-referrer" loading="lazy" className="h-12 max-w-32 object-contain md:h-16" />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {email && (
+        <a href={`mailto:${email}`} className="flex min-h-11 items-center text-center text-sm underline break-all">
+          Korisnička podrška: {email}
+        </a>
+      )}
     </footer>
   );
-};
-
-export default Footer;
+}

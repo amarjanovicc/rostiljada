@@ -1,1 +1,165 @@
 @import "tailwindcss";
+
+/*
+ * Tema: vrijednosti dolaze iz API-ja (`theme`) i postavljaju se kao CSS varijable
+ * na omotaču stranice (vidi src/lib/theme.js). Ovdje su samo zadane vrijednosti,
+ * iste kao DEFAULT_THEME na backendu.
+ */
+:root {
+  --t-bg: #ffffff;
+  --t-bg-overlay: #ffffff;
+  --t-card-bg: #ffffff;
+  --t-label: #d02241;
+  --t-button-bg: #d02241;
+  --t-button-text: #ffffff;
+  --t-button-border: #ec6c6d;
+  --t-step-completed: #ec6c6d;
+  --t-step-current: #d02241;
+  --t-step-upcoming: #f5d6d7;
+  --t-step-text: #ffffff;
+}
+
+@theme inline {
+  --color-t-bg: var(--t-bg);
+  --color-t-overlay: var(--t-bg-overlay);
+  --color-t-card: var(--t-card-bg);
+  --color-t-label: var(--t-label);
+  --color-t-btn: var(--t-button-bg);
+  --color-t-btn-text: var(--t-button-text);
+  --color-t-btn-border: var(--t-button-border);
+  --color-t-step-done: var(--t-step-completed);
+  --color-t-step-now: var(--t-step-current);
+  --color-t-step-next: var(--t-step-upcoming);
+  --color-t-step-text: var(--t-step-text);
+}
+
+@layer base {
+  body {
+    margin: 0;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Vidljiv fokus na svemu čime se upravlja tipkovnicom. */
+  :focus-visible {
+    outline: 3px solid var(--t-label);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .t-page {
+    background-color: var(--t-bg);
+    color: var(--t-label);
+    transition: background-color 0.5s, color 0.5s;
+  }
+
+  .t-card {
+    background-color: var(--t-card-bg);
+    color: var(--t-label);
+    border-radius: 1.5rem;
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    transition: background-color 0.5s, color 0.5s;
+  }
+
+  .t-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 0.75rem;
+    border: 2px solid var(--t-button-border);
+    background-color: var(--t-button-bg);
+    color: var(--t-button-text);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.15);
+    transition: filter 0.2s, opacity 0.2s;
+  }
+  .t-btn:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+  .t-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Sporedni gumb: obrub i tekst u boji teme, bez ispune. */
+  .t-btn-ghost {
+    background-color: transparent;
+    color: var(--t-label);
+    box-shadow: none;
+  }
+  .t-btn-ghost:hover:not(:disabled) {
+    filter: none;
+    background-color: color-mix(in srgb, var(--t-label) 10%, transparent);
+  }
+
+  .t-input {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    border: 2px solid var(--t-button-border);
+    background-color: var(--t-card-bg);
+    color: var(--t-label);
+    font-size: 1rem; /* 16px: iOS ne zumira polje pri fokusu */
+  }
+  .t-input::placeholder {
+    color: var(--t-label);
+    opacity: 0.55;
+  }
+  .t-input[aria-invalid="true"] {
+    border-color: #dc2626;
+  }
+
+  .t-muted {
+    opacity: 0.75;
+  }
+
+  .t-option[data-active="true"] {
+    background-color: var(--t-step-upcoming);
+  }
+  .t-option[aria-selected="true"] {
+    background-color: var(--t-button-bg);
+    color: var(--t-button-text);
+    font-weight: 600;
+  }
+  .t-option[aria-selected="true"][data-active="true"] {
+    box-shadow: inset 0 0 0 3px var(--t-button-border);
+  }
+
+  .spinner {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    border: 4px solid color-mix(in srgb, var(--t-label) 25%, transparent);
+    border-top-color: var(--t-label);
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Indikator učitavanja ostaje vidljiv, samo se ne vrti. */
+  .spinner {
+    animation: none;
+    border-top-color: var(--t-label);
+  }
+}

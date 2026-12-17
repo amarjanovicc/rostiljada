@@ -1,181 +1,71 @@
-import React, { useState, useEffect, useRef } from "react";
-import axios from "axios";
+import Dropdown from './Dropdown';
+import { Notice } from './ui';
+import { plural } from '../lib/format';
+import { sportAvailability } from '../lib/sport';
 
-const SportSelect = ({ selectedDay, sport, setSport, setClanovi, sportsData, theme }) => {
-  const sportsForDay = sportsData?.[selectedDay] || {};
-  const [counts, setCounts] = useState({});
-  const dropdownRef = useRef(null);
-  const [open, setOpen] = useState(false);
+function membersText(sport) {
+  const min = sport.minClanovi ?? 1;
+  const max = sport.maxClanovi;
+  return min === max ? `${max}` : `${min}–${max}`;
+}
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+export default function SportSelect({ day, sportId, onChange, waitlistEnabled }) {
+  const sports = day.sports || [];
+  const sport = sports.find((s) => s.id === sportId) || null;
 
-  useEffect(() => {
-    if (!selectedDay) {
-      setCounts({});
-      return;
-    }
+  const options = sports.map((s) => {
+    const a = sportAvailability(s, waitlistEnabled);
+    const hint = a.state === 'free' ? `Slobodno: ${a.free}` : a.state === 'waitlist' ? 'Lista čekanja' : 'Popunjeno';
+    return { value: s.id, label: s.naziv, hint, disabled: a.state === 'full' };
+  });
 
-    const fetchCounts = async () => {
-      const noviCounts = {};
-      const sportsKeys = Object.keys(sportsForDay);
-
-      await Promise.all(
-        sportsKeys.map(async (key) => {
-          try {
-            const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/teams/count`, {
-              params: { dan: selectedDay, sport: key },
-            });
-            noviCounts[key] = res.data.count || 0;
-          } catch (err) {
-            console.error("Greška pri dohvatu broja za sport:", key, err);
-            noviCounts[key] = 0;
-          }
-        })
-      );
-
-      setCounts(noviCounts);
-    };
-
-    fetchCounts();
-  }, [selectedDay, sportsForDay]);
-
-  const handleSelect = (value) => {
-    const isFull = counts[value] >= (sportsForDay[value]?.maxTimovi || Infinity);
-    if (isFull) return;
-    setSport(value);
-    setClanovi([]);
-    setOpen(false);
-  };
+  const availability = sport ? sportAvailability(sport, waitlistEnabled) : null;
+  const waiting = sport?.waitlistCount ?? 0;
 
   return (
-    <div ref={dropdownRef} style={{ width: "100%", color: theme.label.color }} className="relative">
-      <label className="block mb-2 font-semibold text-lg" style={{ color: theme.label.color }}>
-        Odaberi sport:
-      </label>
-
-      <div
-        onClick={() => setOpen(!open)}
-        style={{
-          backgroundColor: theme.button.backgroundColor,
-          color: theme.button.color,
-          borderRadius: "12px",
-          padding: "14px 20px",
-          cursor: "pointer",
-          userSelect: "none",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          border: theme.button.border,
-          boxShadow: "0 2px 6px rgba(0,0,0,0.15)",
-          fontWeight: "600",
-          fontSize: "1rem",
-        }}
-      >
-        {sport || "Odaberi sport"}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          viewBox="0 0 24 24"
-          style={{
-            width: "20px",
-            height: "20px",
-            transition: "transform 0.3s",
-            transform: open ? "rotate(180deg)" : "rotate(0deg)",
-          }}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </div>
-
-      {open && (
-        <ul
-          style={{
-            position: "absolute",
-            zIndex: 10,
-            backgroundColor: theme.cardBg,
-            width: "100%",
-            marginTop: "6px",
-            borderRadius: "12px",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
-            maxHeight: "180px",
-            overflowY: "auto",
-            padding: 0,
-            listStyleType: "none",
-          }}
-        >
-          {Object.entries(sportsForDay).length === 0 && (
-            <li
-              style={{
-                padding: "12px 20px",
-                color: theme.label.color,
-                userSelect: "none",
-              }}
-            >
-              Nema sportova za odabrani dan
-            </li>
-          )}
-          {Object.entries(sportsForDay).map(([key]) => {
-            const isFull = counts[key] >= (sportsForDay[key]?.maxTimovi || Infinity);
-            const label = isFull ? `${key} (Popunjeno)` : key;
-
-            return (
-              <li
-                key={key}
-                onClick={() => !isFull && handleSelect(key)}
-                className="sport-option"
-                style={{
-                  padding: "12px 20px",
-                  cursor: isFull ? "not-allowed" : "pointer",
-                  borderRadius: "12px",
-                  backgroundColor: sport === key ? theme.button.backgroundColor : "transparent",
-                  color: isFull ? "#999" : sport === key ? theme.button.color : theme.label.color,
-                  fontWeight: sport === key ? "600" : "normal",
-                  userSelect: "none",
-                }}
-                title={isFull ? "Prijave za ovaj sport su zatvorene" : ""}
-              >
-                {label}
-              </li>
-            );
-          })}
-        </ul>
+    <div>
+      {sports.length === 0 ? (
+        <Notice kind="info">Za odabrani dan trenutno nema sportova.</Notice>
+      ) : (
+        <Dropdown label="Odaberi sport:" placeholder="Odaberi sport" options={options} value={sportId} onChange={onChange} />
       )}
 
-{sport && sportsForDay[sport] && (
-  <div
-    className="mt-4 p-4 rounded-lg shadow-md text-sm space-y-1"
-    style={{ backgroundColor: theme.bgOverlay, color: theme.label.color }}
-  >
-    <p><strong>Voditelj:</strong> {sportsForDay[sport].voditelj || "N/A"}</p>
-    <p><strong>Lokacija:</strong> {sportsForDay[sport].lokacija || "N/A"}</p>
-    <p><strong>Vrijeme:</strong> {sportsForDay[sport].vrijeme || "N/A"}</p>
-    <p><strong>Maks. članova po timu:</strong> {sportsForDay[sport].maxClanovi}</p>
-    <p><strong>Maks. timova:</strong> {sportsForDay[sport].maxTimovi}</p>
-    {sportsForDay[sport].opis && (
-      <p><strong>Kratki opis:</strong> {sportsForDay[sport].opis}</p>
-    )}
+      {sport && (
+        <div className="mt-4 space-y-3 rounded-xl border-2 border-t-btn-border bg-t-overlay p-4 text-sm">
+          <dl className="space-y-1">
+            {sport.voditelj && <Row term="Voditelj" value={sport.voditelj} />}
+            {sport.lokacija && <Row term="Lokacija" value={sport.lokacija} />}
+            {sport.vrijeme && <Row term="Vrijeme" value={sport.vrijeme} />}
+            <Row term="Članova po timu" value={membersText(sport)} />
+            <Row term="Prijavljeno timova" value={`${sport.confirmedCount ?? 0} / ${sport.maxTimovi}`} />
+            {sport.opis && <Row term="Opis" value={sport.opis} />}
+          </dl>
 
-    {/* OVO JE NOVI DIO */}
-    {counts[sport] >= sportsForDay[sport]?.maxTimovi && (
-      <div className="mt-2 text-red-600 font-semibold">
-        Prijave za ovaj sport su zatvorene.
-      </div>
-    )}
-  </div>
-)}
-
+          {availability.state === 'waitlist' && (
+            <Notice kind="warn" title="Sport je popunjen">
+              <p>
+                Prijavom tim ulazi na listu čekanja
+                {waiting > 0 && ` (trenutno ${waiting} ${plural(waiting, 'tim čeka', 'tima čekaju', 'timova čeka')})`}. Ako
+                netko odustane, mjesto dobiva prvi tim s liste.
+              </p>
+            </Notice>
+          )}
+          {availability.state === 'full' && (
+            <Notice kind="error" live={false} title="Sport je popunjen">
+              <p>Prijave za ovaj sport više nisu moguće. Odaberi drugi sport.</p>
+            </Notice>
+          )}
+        </div>
+      )}
     </div>
   );
-};
+}
 
-export default SportSelect;
+function Row({ term, value }) {
+  return (
+    <div className="break-words">
+      <dt className="inline font-bold">{term}: </dt>
+      <dd className="inline">{value}</dd>
+    </div>
+  );
+}

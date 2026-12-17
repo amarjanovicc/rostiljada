@@ -1,58 +1,78 @@
-import logo from '../assets/icon.png';
-import logo1 from '../assets/logo1.png';
-import logo2 from '../assets/logo2.avif';
-import logo3 from '../assets/logo3.jpg';
-import logo4 from '../assets/logo4.png';
-import logo5 from '../assets/logo5.jpg';
-import logo6 from '../assets/logo6.jpeg';
-import logo7 from '../assets/logo7.png';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { safeUrl } from '../lib/format';
+import { useThemeVars } from '../lib/theme';
 
+/**
+ * Uvodni ekran eventa (naslov, podnaslov, uvodni tekst, logo, sponzori).
+ * Zatvara se gumbom, klikom bilo gdje ili tipkom Escape. Ako nema uvodnog teksta
+ * koji treba pročitati, zatvara se sam nakon 2,5 s, kao i dosad.
+ */
+export default function IntroOverlay({ event, theme, onClose }) {
+  const [fadeOut, setFadeOut] = useState(false);
+  const buttonRef = useRef(null);
+  const rootRef = useRef(null);
+  useThemeVars(rootRef, theme);
+  const closing = useRef(false);
 
-const IntroOverlay = ({ theme, fadeOut, onClick }) => (
-  <div
-    onClick={onClick}
-    style={{
-      backgroundColor: theme.bgOverlay,
-      transition: 'opacity 0.7s ease-in-out',
-      opacity: fadeOut ? 0 : 1,
-      pointerEvents: fadeOut ? 'none' : 'auto',
-    }}
-    className="fixed inset-0 z-50 flex items-center justify-center"
-  >
-    <div className="cursor-pointer flex flex-col items-center text-center px-6">
-      <img
-        src={logo}
-        alt="Logo"
-        className="w-40 md:w-64 h-auto mb-6 drop-shadow-lg"
-      />
+  const texts = event.texts || {};
+  const logo = safeUrl(event.logoUrl);
+  const sponsors = (event.sponsorLogos || []).filter((s) => safeUrl(s?.url));
 
-      <h1
-        style={theme.label}
-        className="text-3xl md:text-5xl font-extrabold leading-tight"
-      >
-        Studentska Roštiljada 2025
-      </h1>
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    setFadeOut(true);
+    setTimeout(onClose, 700);
+  }, [onClose]);
 
-      <p className="text-xl md:text-2xl font-medium mt-4" style={theme.label}>
-        28. i 29.5. – Prijavi svoj tim!
-      </p>
+  useEffect(() => {
+    buttonRef.current?.focus({ preventScroll: true });
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+    const timer = texts.intro ? null : setTimeout(close, 2500);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (timer) clearTimeout(timer);
+    };
+  }, [close, texts.intro]);
 
-      <p className="mt-6 text-sm opacity-70" style={theme.label}>
-        Klikni bilo gdje za nastavak
-      </p>
-      <div className="flex flex-wrap justify-center items-center gap-4 mt-8">
-  {[logo1, logo2, logo3, logo4, logo5, logo6, logo7].map((img, index) => (
-    <img
-      key={index}
-      src={img}
-      alt={`Logo ${index + 1}`}
-      className="h-12 md:h-16 object-contain"
-    />
-  ))}
-</div>
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="intro-title"
+      onClick={close}
+      ref={rootRef}
+      className={`fixed inset-0 z-50 cursor-pointer overflow-y-auto bg-t-overlay text-t-label transition-opacity duration-700 ease-in-out ${
+        fadeOut ? 'pointer-events-none opacity-0' : 'opacity-100'
+      }`}
+    >
+      <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center px-6 py-10 text-center">
+        {logo && <img src={logo} alt="" referrerPolicy="no-referrer" className="mb-6 h-auto max-h-56 w-40 object-contain drop-shadow-lg md:w-64" />}
 
+        <h1 id="intro-title" className="text-3xl font-extrabold leading-tight break-words md:text-5xl">
+          {texts.naslov || event.naziv}
+        </h1>
+
+        {texts.podnaslov && <p className="mt-4 text-xl font-medium break-words md:text-2xl">{texts.podnaslov}</p>}
+        {texts.intro && <p className="mt-4 text-base whitespace-pre-line break-words">{texts.intro}</p>}
+
+        <button ref={buttonRef} type="button" onClick={close} className="t-btn mt-8 px-8 text-lg">
+          Nastavi
+        </button>
+
+        {sponsors.length > 0 && (
+          <ul className="mt-8 flex list-none flex-wrap items-center justify-center gap-4 p-0">
+            {sponsors.map((s, i) => (
+              <li key={i}>
+                <img src={safeUrl(s.url)} alt={s.alt || ''} referrerPolicy="no-referrer" className="h-12 max-w-36 object-contain md:h-16" />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
-  </div>
-);
-
-export default IntroOverlay;
+  );
+}

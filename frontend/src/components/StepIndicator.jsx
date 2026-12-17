@@ -1,50 +1,44 @@
-const StepIndicator = ({ step, theme, onStepClick }) => {
-  const steps = ["Dan", "Sport", "Tim"];
+const STEPS = ['Dan', 'Sport', 'Tim'];
 
+/** Koraci prijave. Na već dostupne korake se može vratiti klikom ili tipkovnicom. */
+export default function StepIndicator({ step, maxStep, onStepClick }) {
   return (
-    <div className="flex justify-between items-center mb-10 px-2">
-      {steps.map((label, i) => {
-        const stepNumber = i + 1;
-        const isCurrent = stepNumber === step;
-        const isCompleted = step > stepNumber;
+    <ol className="mb-8 flex list-none items-start justify-between p-0 sm:mb-10 sm:px-2" aria-label="Koraci prijave">
+      {STEPS.map((label, i) => {
+        const number = i + 1;
+        const isCurrent = number === step;
+        const isCompleted = number < step;
+        const reachable = number <= maxStep && !isCurrent;
 
-        const circleStyle = {
-          backgroundColor: isCompleted
-            ? theme.stepCompleted
-            : isCurrent
-            ? theme.stepCurrent
-            : theme.stepUpcoming,
-          color: theme.stepTextColor,
-          cursor: stepNumber <= step ? "pointer" : "default",
-        };
-
-        const labelStyle = {
-          color: isCurrent ? theme.label.color : "rgba(0, 0, 0, 0.4)",
-          fontWeight: isCurrent ? "bold" : "normal",
-        };
+        const circle = isCompleted
+          ? 'bg-t-step-done text-t-step-text'
+          : isCurrent
+            ? 'bg-t-step-now text-t-step-text'
+            : 'bg-t-step-next text-t-label';
 
         return (
-          <div key={label} className="flex-1 text-center">
-            <div
-              className="w-12 h-12 mx-auto mb-2 rounded-full flex items-center justify-center text-base font-bold transition-all duration-300"
-              style={circleStyle}
-              onClick={() => {
-                if (stepNumber <= step) onStepClick(stepNumber);
-              }}
+          <li key={label} className="flex-1 text-center">
+            <button
+              type="button"
+              disabled={!reachable}
+              aria-current={isCurrent ? 'step' : undefined}
+              aria-label={`Korak ${number}: ${label}${isCompleted ? ' (dovršen)' : ''}`}
+              onClick={() => onStepClick(number)}
+              className={`mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full text-base font-bold transition-colors duration-300 ${circle} ${
+                reachable ? 'cursor-pointer' : 'cursor-default'
+              }`}
             >
-              {stepNumber}
-            </div>
+              {number}
+            </button>
             <div
-              className="text-sm tracking-wide transition-colors duration-300"
-              style={labelStyle}
+              aria-hidden="true"
+              className={`text-sm tracking-wide transition-opacity duration-300 ${isCurrent ? 'font-bold' : 'opacity-60'}`}
             >
               {label}
             </div>
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
-};
-
-export default StepIndicator;
+}
